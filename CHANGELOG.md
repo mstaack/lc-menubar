@@ -7,6 +7,10 @@ What's new page in Settings, are taken from this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Deleting an environment no longer shows a "404" error; it is removed from the menu on the next check.
+
 ## [0.1.19] - 2026-11-23
 
 ### Added

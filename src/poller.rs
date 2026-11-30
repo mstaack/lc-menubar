@@ -418,11 +418,16 @@ impl Poller {
         let mut latest = HashMap::new();
         let mut branches: HashMap<String, Vec<String>> = HashMap::new();
         let mut error = None;
+        let mut gone: HashSet<String> = HashSet::new();
         while let Some(res) = deploys.join_next().await {
             match res {
                 Ok((id, Ok((d, b)))) => {
                     branches.insert(id.clone(), b);
                     latest.insert(id, d);
+                }
+                // Deleted since the topology was loaded: drop it, not an error.
+                Ok((id, Err(e))) if crate::api::is_not_found(&e) => {
+                    gone.insert(id);
                 }
                 Ok((id, Err(e))) => {
                     error.get_or_insert_with(|| format!("{e:#}"));
@@ -453,6 +458,15 @@ impl Poller {
                 Ok((id, Err(e))) => eprintln!("details for {id}: {e:#}"),
                 Err(e) => eprintln!("details task: {e}"),
             }
+        }
+
+        if !gone.is_empty() {
+            for org in self.orgs.values_mut() {
+                remove_environments(&mut org.apps, &gone);
+            }
+            remove_environments(&mut apps, &gone);
+            self.metrics.retain(|(id, _), _| !gone.contains(id));
+            self.details.retain(|id, _| !gone.contains(id));
         }
 
         for env in apps.iter_mut().flat_map(|a| a.environments.iter_mut()) {
@@ -508,6 +522,15 @@ impl Poller {
     }
 }
 
+/// Remove deleted environments, and applications left without any.
+fn remove_environments(apps: &mut Vec<Application>, gone: &HashSet<String>) {
+    apps.retain_mut(|a| {
+        let before = a.environments.len();
+        a.environments.retain(|e| !gone.contains(&e.id));
+        a.environments.len() == before || !a.environments.is_empty()
+    });
+}
+
 fn fallback_name(settings: &Settings, account: &str) -> String {
     settings
         .accounts
@@ -515,4 +538,46 @@ fn fallback_name(settings: &Settings, account: &str) -> String {
         .find(|a| a.id == account)
         .map(|a| a.name.clone())
         .unwrap_or_else(|| "Laravel Cloud".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Environment;
+
+    fn app(id: &str, envs: &[&str]) -> Application {
+        Application {
+            id: id.into(),
+            account: String::new(),
+            org: String::new(),
+            name: id.into(),
+            default_branch: None,
+            repository: None,
+            environments: envs
+                .iter()
+                .map(|e| Environment {
+                    id: (*e).into(),
+                    name: (*e).into(),
+                    status: String::new(),
+                    domains: vec![],
+                    latest: None,
+                    metrics: None,
+                    details: None,
+                    recent_branches: vec![],
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn removes_deleted_environments_and_emptied_apps() {
+        let mut apps = vec![app("a", &["a1", "a2"]), app("b", &["b1"]), app("c", &[])];
+        let gone = HashSet::from(["a2".to_string(), "b1".to_string()]);
+        remove_environments(&mut apps, &gone);
+        let ids: Vec<(&str, usize)> = apps
+            .iter()
+            .map(|a| (a.id.as_str(), a.environments.len()))
+            .collect();
+        assert_eq!(ids, [("a", 1), ("c", 0)]);
+    }
 }

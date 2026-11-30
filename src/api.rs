@@ -11,6 +11,22 @@ use serde::de::DeserializeOwned;
 
 const BASE: &str = "https://cloud.laravel.com/api";
 
+/// HTTP 404, e.g. an environment that was deleted since the last topology load.
+#[derive(Debug)]
+pub struct NotFound;
+
+impl std::fmt::Display for NotFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("404 Not Found")
+    }
+}
+
+impl std::error::Error for NotFound {}
+
+pub fn is_not_found(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<NotFound>().is_some()
+}
+
 #[derive(Deserialize)]
 struct Page<T> {
     data: Vec<Resource<T>>,
@@ -500,6 +516,9 @@ impl Client {
         let status = resp.status();
         if status == reqwest::StatusCode::UNAUTHORIZED {
             bail!("Unauthorized: check your API token");
+        }
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(anyhow::Error::new(NotFound).context(format!("404 (GET {path})")));
         }
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
