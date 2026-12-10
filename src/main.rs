@@ -1777,7 +1777,6 @@ fn commit_url(repo: &str, hash: &str) -> String {
     format!("https://github.com/{repo}/commit/{hash}")
 }
 
-/// Billing period as `1 – 30 Nov` (or `15 Oct – 14 Nov`); periods are in UTC.
 /// "88%", or "112% ($3.40)" once bandwidth beyond the allowance costs extra.
 fn fmt_bandwidth(pct: i64, u: &api::Usage) -> String {
     if u.bandwidth_cost_cents > 0 {
@@ -1790,6 +1789,7 @@ fn fmt_bandwidth(pct: i64, u: &api::Usage) -> String {
     }
 }
 
+/// Billing period as `1 – 30 Nov` (or `15 Oct – 14 Nov`); periods are in UTC.
 fn fmt_period(from: chrono::DateTime<Utc>, to: chrono::DateTime<Utc>) -> String {
     use chrono::Datelike;
     if (from.year(), from.month()) == (to.year(), to.month()) {
@@ -2049,7 +2049,7 @@ const AUTHOR_URL: &str = "https://github.com/mstaack";
 const ABOUT_TEXT: &str = "Made by Max in Hamburg, Germany (github.com/mstaack), 100% vibe-coded with Claude.\n\nLC Menubar is an independent project, not affiliated with Laravel Holdings Inc.";
 
 /// Text next to the status dot, when enabled: the deploying environment, else the
-/// total spend.
+/// total spend, optionally with its billing period.
 fn menu_title(view: &Snapshot, settings: &Settings) -> Option<String> {
     if settings.show_deploying_in_menu_bar {
         let building: Vec<_> = view
@@ -2066,10 +2066,27 @@ fn menu_title(view: &Snapshot, settings: &Settings) -> Option<String> {
             many => return Some(format!("{} deploying", many.len())),
         }
     }
-    settings
-        .show_spend_in_menu_bar
-        .then(|| total_spend(view))
-        .flatten()
+    if !settings.show_spend_in_menu_bar {
+        return None;
+    }
+    let spend = total_spend(view)?;
+    let period = settings
+        .show_period_in_menu_bar
+        .then(|| shared_period(view))
+        .flatten();
+    Some(match period {
+        Some(p) => format!("{spend} · {p}"),
+        None => spend,
+    })
+}
+
+/// The billing period of the spend total, when all organizations share it.
+fn shared_period(s: &Snapshot) -> Option<String> {
+    let (from, to) = s.usage.first()?.2.period?;
+    s.usage
+        .iter()
+        .all(|u| u.2.period == Some((from, to)))
+        .then(|| fmt_period(from, to))
 }
 
 /// Projects in menu order.
@@ -3037,6 +3054,31 @@ mod tests {
         };
         let recent = sorted_apps(&s.apps, ProjectSort::Recent);
         assert!(recent.windows(2).all(|w| latest(w[0]) >= latest(w[1])));
+    }
+
+    #[test]
+    fn menu_title_adds_billing_period_when_shared() {
+        let d = |s: &str| s.parse::<chrono::DateTime<Utc>>().unwrap();
+        let nov = Some((d("2026-11-01T00:00:00Z"), d("2026-11-30T23:59:59Z")));
+        let mut s = demo_snapshot(Period::H1);
+        s.usage.truncate(1);
+        s.usage[0].2.period = nov;
+        let mut settings = Settings {
+            show_spend_in_menu_bar: true,
+            ..Settings::default()
+        };
+        assert_eq!(menu_title(&s, &settings).as_deref(), Some("$48.12"));
+        settings.show_period_in_menu_bar = true;
+        assert_eq!(
+            menu_title(&s, &settings).as_deref(),
+            Some("$48.12 · 1 – 30 Nov")
+        );
+        let mut other = s.usage[0].clone();
+        other.2.period = Some((d("2026-11-15T00:00:00Z"), d("2026-12-14T23:59:59Z")));
+        s.usage.push(other);
+        assert_eq!(menu_title(&s, &settings).as_deref(), Some("$96.24"));
+        settings.show_spend_in_menu_bar = false;
+        assert_eq!(menu_title(&s, &settings), None);
     }
 
     #[test]

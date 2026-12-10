@@ -7,6 +7,12 @@ What's new page in Settings, are taken from this file.
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-10
+
+### Added
+
+- Option to show the billing period after the spend total in the menu bar (Settings › Menu and metrics).
+
 ## [0.1.20] - 2026-11-30
 
 ### Fixed
@@ -188,6 +194,7 @@ First public release.
 - Install with Homebrew: `brew install --cask mstaack/tap/lc-menubar`.
 
 [Unreleased]: https://github.com/mstaack/lc-menubar/compare/v0.1.20...HEAD
+[0.1.21]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.21
 [0.1.20]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.20
 [0.1.19]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.19
 [0.1.18]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.18

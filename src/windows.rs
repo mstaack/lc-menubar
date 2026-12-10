@@ -421,6 +421,7 @@ footer.status:has(.msg:empty){display:none}
     <div class="card">
       <div class="row"><div class="grow">Show spend and bandwidth for the current billing period in the menu<span class="hint">Refreshed every 10 minutes</span></div><input type="checkbox" class="switch" data-k="show_spend"></div>
       <div class="row"><div class="grow">Show the spend total next to the status dot</div><input type="checkbox" class="switch" data-k="show_spend_in_menu_bar"></div>
+      <div class="row"><div class="grow">Show the billing period after the spend total<span class="hint">For example "$48.12 · 1 – 31 Dec"</span></div><input type="checkbox" class="switch" data-k="show_period_in_menu_bar"></div>
     </div>
   </section>
 

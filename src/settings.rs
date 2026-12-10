@@ -31,6 +31,8 @@ pub struct Settings {
     /// Spend and bandwidth of the billing period in the menu.
     pub show_spend: bool,
     pub show_spend_in_menu_bar: bool,
+    /// Billing period after the spend total in the menu bar.
+    pub show_period_in_menu_bar: bool,
     /// Connected organizations; tokens live in the Keychain under each id.
     pub accounts: Vec<Account>,
     /// Saved commands offered in the command runner.
@@ -108,6 +110,7 @@ impl Default for Settings {
             hidden_apps: HashSet::new(),
             show_spend: true,
             show_spend_in_menu_bar: false,
+            show_period_in_menu_bar: false,
             accounts: vec![],
             favorite_commands: vec![
                 "php artisan about".into(),
