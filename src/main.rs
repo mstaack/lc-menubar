@@ -1789,18 +1789,6 @@ fn fmt_bandwidth(pct: i64, u: &api::Usage) -> String {
     }
 }
 
-/// Billing period as `1 – 30 Nov` (or `15 Oct – 14 Nov`); periods are in UTC.
-fn fmt_period(from: chrono::DateTime<Utc>, to: chrono::DateTime<Utc>) -> String {
-    use chrono::Datelike;
-    if (from.year(), from.month()) == (to.year(), to.month()) {
-        format!("{} – {}", from.format("%-d"), to.format("%-d %b"))
-    } else if from.year() == to.year() {
-        format!("{} – {}", from.format("%-d %b"), to.format("%-d %b"))
-    } else {
-        format!("{} – {}", from.format("%-d %b %Y"), to.format("%-d %b %Y"))
-    }
-}
-
 const PERIODS: [Period; 4] = [Period::H1, Period::H6, Period::H24, Period::D7];
 
 fn period_label(p: Period) -> &'static str {
@@ -2082,11 +2070,11 @@ fn menu_title(view: &Snapshot, settings: &Settings) -> Option<String> {
 
 /// The billing period of the spend total, when all organizations share it.
 fn shared_period(s: &Snapshot) -> Option<String> {
-    let (from, to) = s.usage.first()?.2.period?;
+    let period = s.usage.first()?.2.period.clone()?;
     s.usage
         .iter()
-        .all(|u| u.2.period == Some((from, to)))
-        .then(|| fmt_period(from, to))
+        .all(|u| u.2.period.as_ref() == Some(&period))
+        .then_some(period)
 }
 
 /// Projects in menu order.
@@ -2543,7 +2531,7 @@ fn build_menu(
             let label = if s.usage.len() > 1 && active.is_none() {
                 format!("{} · spend", truncate(org, 20))
             } else {
-                match u.period.map(|(from, to)| fmt_period(from, to)) {
+                match &u.period {
                     Some(r) => format!("Spend {r}"),
                     None => "Spend this period".into(),
                 }
@@ -2803,8 +2791,12 @@ fn demo_snapshot(period: Period) -> Snapshot {
             let start = Utc
                 .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
                 .unwrap();
-            let next = start + chrono::Months::new(1);
-            Some((start, next - chrono::Duration::seconds(1)))
+            let end = start + chrono::Months::new(1) - chrono::Days::new(1);
+            Some(format!(
+                "{} – {}",
+                start.format("%b %-d"),
+                end.format("%b %-d")
+            ))
         },
     };
     Snapshot {
@@ -3058,11 +3050,9 @@ mod tests {
 
     #[test]
     fn menu_title_adds_billing_period_when_shared() {
-        let d = |s: &str| s.parse::<chrono::DateTime<Utc>>().unwrap();
-        let nov = Some((d("2026-11-01T00:00:00Z"), d("2026-11-30T23:59:59Z")));
         let mut s = demo_snapshot(Period::H1);
         s.usage.truncate(1);
-        s.usage[0].2.period = nov;
+        s.usage[0].2.period = Some("Nov 11 – Dec 10".into());
         let mut settings = Settings {
             show_spend_in_menu_bar: true,
             ..Settings::default()
@@ -3071,10 +3061,10 @@ mod tests {
         settings.show_period_in_menu_bar = true;
         assert_eq!(
             menu_title(&s, &settings).as_deref(),
-            Some("$48.12 · 1 – 30 Nov")
+            Some("$48.12 · Nov 11 – Dec 10")
         );
         let mut other = s.usage[0].clone();
-        other.2.period = Some((d("2026-11-15T00:00:00Z"), d("2026-12-14T23:59:59Z")));
+        other.2.period = Some("Nov 15 – Dec 14".into());
         s.usage.push(other);
         assert_eq!(menu_title(&s, &settings).as_deref(), Some("$96.24"));
         settings.show_spend_in_menu_bar = false;
@@ -3107,23 +3097,6 @@ mod tests {
         assert_eq!(fmt_bandwidth(88, &u), "88%");
         u.bandwidth_cost_cents = 340;
         assert_eq!(fmt_bandwidth(112, &u), "112% ($3.40)");
-    }
-
-    #[test]
-    fn formats_billing_period() {
-        let d = |s: &str| s.parse::<chrono::DateTime<Utc>>().unwrap();
-        assert_eq!(
-            fmt_period(d("2026-11-01T00:00:00Z"), d("2026-11-30T23:59:59Z")),
-            "1 – 30 Nov"
-        );
-        assert_eq!(
-            fmt_period(d("2026-10-15T00:00:00Z"), d("2026-11-14T23:59:59Z")),
-            "15 Oct – 14 Nov"
-        );
-        assert_eq!(
-            fmt_period(d("2026-12-15T00:00:00Z"), d("2027-01-14T23:59:59Z")),
-            "15 Dec 2026 – 14 Jan 2027"
-        );
     }
 
     #[test]

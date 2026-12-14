@@ -377,8 +377,8 @@ pub struct Usage {
     /// (threshold, remaining percentage)
     pub alert: Option<(i64, i64)>,
     pub applications: Vec<(String, i64)>,
-    /// Start and end of the billing period the spend is for.
-    pub period: Option<(DateTime<Utc>, DateTime<Utc>)>,
+    /// The billing period the spend is for, e.g. `Dec 11 – Jan 10`.
+    pub period: Option<String>,
 }
 
 fn parse_usage(v: &serde_json::Value) -> Option<Usage> {
@@ -419,15 +419,15 @@ fn parse_usage(v: &serde_json::Value) -> Option<Usage> {
     })
 }
 
-/// `meta.period` indexes `meta.available_periods`, each `{from, to}`.
-fn parse_usage_period(v: &serde_json::Value) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+/// `meta.period` indexes `meta.available_periods`, each `{from, to}` as `Dec 11`.
+fn parse_usage_period(v: &serde_json::Value) -> Option<String> {
     let i = v
         .pointer("/meta/period")
         .and_then(|p| p.as_u64())
         .unwrap_or(0) as usize;
     let p = v.pointer("/meta/available_periods")?.get(i)?;
-    let t = |k: &str| p.get(k)?.as_str()?.parse::<DateTime<Utc>>().ok();
-    Some((t("from")?, t("to")?))
+    let t = |k: &str| p.get(k)?.as_str().filter(|s| !s.is_empty());
+    Some(format!("{} – {}", t("from")?, t("to")?))
 }
 
 pub fn fmt_money(cents: i64, currency: &str) -> String {
@@ -1081,11 +1081,12 @@ mod tests {
     fn parses_usage_period() {
         let v = serde_json::json!({"data":{"summary":{"current_spend_cents":1}},
             "meta":{"period":1,"available_periods":[
-              {"from":"2026-11-01T00:00:00Z","to":"2026-11-30T23:59:59Z"},
-              {"from":"2026-10-01T00:00:00Z","to":"2026-10-31T23:59:59Z"}]}});
-        let (from, to) = parse_usage(&v).unwrap().period.unwrap();
-        assert_eq!(from.to_rfc3339(), "2026-10-01T00:00:00+00:00");
-        assert_eq!(to.to_rfc3339(), "2026-10-31T23:59:59+00:00");
+              {"from":"Dec 11","to":"Jan 10"},
+              {"from":"Nov 11","to":"Dec 10"}]}});
+        assert_eq!(
+            parse_usage(&v).unwrap().period.as_deref(),
+            Some("Nov 11 – Dec 10")
+        );
     }
 
     #[test]

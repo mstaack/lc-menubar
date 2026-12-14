@@ -7,6 +7,10 @@ What's new page in Settings, are taken from this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- The dates of the current billing period are now shown next to the spend, in the menu and in the menu bar.
+
 ## [0.1.21] - 2026-12-10
 
 ### Added
