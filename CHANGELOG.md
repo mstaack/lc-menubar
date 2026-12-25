@@ -7,6 +7,8 @@ What's new page in Settings, are taken from this file.
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-25
+
 ### Changed
 
 - "Stop environment" is greyed out while a deployment runs, because Laravel Cloud only stops an environment once the deployment has finished.
@@ -209,7 +211,8 @@ First public release.
 - About LC Menubar in the menu, with the version and credits.
 - Install with Homebrew: `brew install --cask mstaack/tap/lc-menubar`.
 
-[Unreleased]: https://github.com/mstaack/lc-menubar/compare/v0.1.22...HEAD
+[Unreleased]: https://github.com/mstaack/lc-menubar/compare/v0.1.23...HEAD
+[0.1.23]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.23
 [0.1.22]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.22
 [0.1.21]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.21
 [0.1.20]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.20
