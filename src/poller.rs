@@ -416,13 +416,17 @@ impl Poller {
             .map(|(_, e)| (e.id.clone(), e.recent_branches.clone()))
             .collect();
         let mut latest = HashMap::new();
+        let mut statuses: HashMap<String, String> = HashMap::new();
         let mut branches: HashMap<String, Vec<String>> = HashMap::new();
         let mut error = None;
         let mut gone: HashSet<String> = HashSet::new();
         while let Some(res) = deploys.join_next().await {
             match res {
-                Ok((id, Ok((d, b)))) => {
+                Ok((id, Ok((d, b, status)))) => {
                     branches.insert(id.clone(), b);
+                    if let Some(status) = status {
+                        statuses.insert(id.clone(), status);
+                    }
                     latest.insert(id, d);
                 }
                 // Deleted since the topology was loaded: drop it, not an error.
@@ -467,6 +471,18 @@ impl Poller {
             remove_environments(&mut apps, &gone);
             self.metrics.retain(|(id, _), _| !gone.contains(id));
             self.details.retain(|id, _| !gone.contains(id));
+        }
+
+        for env in self
+            .orgs
+            .values_mut()
+            .flat_map(|o| o.apps.iter_mut())
+            .chain(apps.iter_mut())
+            .flat_map(|a| a.environments.iter_mut())
+        {
+            if let Some(status) = statuses.get(&env.id) {
+                env.status = status.clone();
+            }
         }
 
         for env in apps.iter_mut().flat_map(|a| a.environments.iter_mut()) {

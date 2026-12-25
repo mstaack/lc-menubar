@@ -47,6 +47,7 @@ CI (`.github/workflows/ci.yml`) runs a changelog check, fmt, clippy with `-D war
 - JSON:API. Pagination only follows `links.next` that point at the API base.
 - Deployments come newest first. Cancelled ones can have `started_at: null`; `newest` in `src/api.rs` ranks by `started_at` or `finished_at` and only treats a deployment without times as newest while it is still building. Don't go back to "first in the list".
 - Metrics: `cpu_usage` and `memory_usage` are fractions (`max: 1`); `parse_metric` scales them to percent like the web UI.
+- Environment status is `running`, `deploying`, `hibernating` or `stopped`. It is refreshed on every poll through `include=environment` on the deployments list. Stop is rejected while a deployment is in progress; start also deploys, and answers 202 with a `queuedDeployments` resource while resources are provisioning.
 - Switch branch is `PATCH /environments/{id}` with `branch`, followed by a deploy. There is no endpoint that lists branches: the choices come from `repository.default_branch`, the current branch and branches of recent deployments (`Application::branch_choices`).
 - The variables endpoint with `method: "set"` updates matching keys and adds the rest.
 - The `cloud` CLI (if installed) is handy for checking what the API returns; it is read-only use only, never deploy from it.

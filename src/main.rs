@@ -867,7 +867,7 @@ impl App {
             EnvAction::Stop => (
                 "Stop environment",
                 format!(
-                    "Stop {label}? It stops serving traffic and cancels any running deployment."
+                    "Stop {label}? Web traffic, background processes and scheduled tasks stop until you start it again."
                 ),
                 "Stop",
                 "Environment stopping",
@@ -921,10 +921,7 @@ impl App {
                         Err(e) => Err(e),
                     }
                 }
-                EnvAction::Start => client
-                    .start_environment(&env_id)
-                    .await
-                    .map(|_| done.to_string()),
+                EnvAction::Start => client.start_environment(&env_id).await,
                 EnvAction::Stop => client
                     .stop_environment(&env_id)
                     .await
@@ -1635,9 +1632,11 @@ fn active_view(s: &Snapshot, settings: &Settings) -> Snapshot {
 
 /// `jobs` also counts environments with failed queue jobs.
 fn summary(s: &Snapshot, jobs: bool) -> String {
-    let (mut building, mut failed, mut total) = (0, 0, 0);
+    let (mut building, mut failed, mut stopped, mut total) = (0, 0, 0, 0);
     for (_, e) in s.environments() {
-        if let Some(d) = &e.latest {
+        if e.is_off() {
+            stopped += 1;
+        } else if let Some(d) = &e.latest {
             total += 1;
             match d.phase() {
                 Phase::Building => building += 1,
@@ -1646,7 +1645,7 @@ fn summary(s: &Snapshot, jobs: bool) -> String {
             }
         }
     }
-    if total == 0 {
+    if total == 0 && stopped == 0 {
         return match &s.error {
             Some(e) => truncate(e, 60),
             None => "No deployments yet".into(),
@@ -1663,8 +1662,11 @@ fn summary(s: &Snapshot, jobs: bool) -> String {
     if with_jobs > 0 {
         parts.push(format!("{with_jobs} with failed jobs"));
     }
-    if parts.is_empty() {
+    if parts.is_empty() && total > 0 {
         parts.push(format!("All {total} deployed"));
+    }
+    if stopped > 0 {
+        parts.push(format!("{stopped} stopped"));
     }
     parts.join(", ")
 }
@@ -2128,13 +2130,17 @@ fn deployment_card(env: &Environment, now: chrono::DateTime<Utc>) -> Card {
     lines.push((meta, Tone::Mono));
     let mut when = vec![];
     if let Some(t) = d.when() {
-        when.push(ago(t, now));
+        when.push(if env.is_off() {
+            format!("{} {}", phase.label(), ago(t, now))
+        } else {
+            ago(t, now)
+        });
     }
     if let (Some(s), Some(f)) = (d.started_at, d.finished_at) {
         let secs = (f - s).num_seconds().max(0);
         when.push(format!("took {}m {:02}s", secs / 60, secs % 60));
     }
-    if env.status != "running" {
+    if !env.is_off() && !env.is_deploying() && env.status != "running" {
         when.push(format!("environment {}", env.status));
     }
     lines.push((when.join(" · "), Tone::Secondary));
@@ -2159,8 +2165,12 @@ fn deployment_card(env: &Environment, now: chrono::DateTime<Utc>) -> Card {
         }
     }
     Card::Status {
-        title: phase.label().into(),
-        dot: Some(phase.color()),
+        title: if env.is_off() {
+            "Stopped".into()
+        } else {
+            phase.label().into()
+        },
+        dot: Some(env.color()),
         lines,
     }
 }
@@ -2298,6 +2308,9 @@ fn build_menu(
                     format!("{n} failed job{}", if n == 1 { "" } else { "s" }),
                 );
             }
+            if env.is_stopped() {
+                meta.insert(0, "stopped".into());
+            }
             let cpu = env
                 .metrics
                 .as_ref()
@@ -2320,11 +2333,7 @@ fn build_menu(
             let sub = Submenu::new(format!("{}   {}", env.name, meta.join(" · ")), true);
             let mut sub_cards: Vec<(usize, Card)> = vec![];
             let row = menu_views::Row {
-                dot: env
-                    .latest
-                    .as_ref()
-                    .map(|d| d.phase().color())
-                    .unwrap_or(charts::NEUTRAL),
+                dot: env.color(),
                 name: env.name.clone(),
                 meta: meta.join(" · "),
                 right,
@@ -2391,10 +2400,7 @@ fn build_menu(
             }
             let _ = sub.append(&PredefinedMenuItem::separator());
 
-            let building = env
-                .latest
-                .as_ref()
-                .is_some_and(|d| d.phase() == Phase::Building);
+            let building = env.is_deploying();
             let id = env.id.clone();
             let env_act = |a: EnvAction| {
                 Some(Action::Env {
@@ -2497,20 +2503,19 @@ fn build_menu(
                 });
             }
             let _ = sub.append(&PredefinedMenuItem::separator());
-            let stopped = matches!(env.status.as_str(), "stopped");
-            let _ = sub.append(&b.item(
-                if stopped {
-                    "Start environment"
-                } else {
-                    "Stop environment"
-                },
-                env_act(if stopped {
-                    EnvAction::Start
-                } else {
-                    EnvAction::Stop
-                }),
-                None,
-            ));
+            let _ = sub.append(&if env.is_stopped() {
+                b.item("Start environment", env_act(EnvAction::Start), None)
+            } else {
+                b.item(
+                    "Stop environment",
+                    if building {
+                        None
+                    } else {
+                        env_act(EnvAction::Stop)
+                    },
+                    None,
+                )
+            });
             let _ = sub.append(&b.item("Purge edge cache", env_act(EnvAction::Purge), None));
             let top = menu.items().len();
             b.owned.push((top, app.account.clone()));
@@ -2841,12 +2846,23 @@ fn demo_snapshot(period: Period) -> Snapshot {
                 name: "admin-api".into(),
                 default_branch: None,
                 repository: None,
-                environments: vec![env(
-                    "e3",
-                    "production",
-                    dep("build.failed", "main", "Upgrade to Laravel 13", 52),
-                    Some(metrics(0.4, 18.0, 35.0, 2.1)),
-                )],
+                environments: vec![
+                    env(
+                        "e3",
+                        "production",
+                        dep("build.failed", "main", "Upgrade to Laravel 13", 52),
+                        Some(metrics(0.4, 18.0, 35.0, 2.1)),
+                    ),
+                    Environment {
+                        status: "stopped".into(),
+                        ..env(
+                            "e5",
+                            "staging",
+                            dep("deployment.succeeded", "develop", "Add audit log", 2_900),
+                            None,
+                        )
+                    },
+                ],
             },
             Application {
                 id: "app3".into(),

@@ -130,6 +130,36 @@ pub struct FailedJob {
 }
 
 impl Environment {
+    /// A deployment is on its way; Laravel Cloud refuses to stop the environment meanwhile.
+    pub fn is_deploying(&self) -> bool {
+        self.status == "deploying"
+            || self
+                .latest
+                .as_ref()
+                .is_some_and(|d| d.phase() == Phase::Building)
+    }
+
+    /// Stopped, and not being started again.
+    pub fn is_stopped(&self) -> bool {
+        self.status == "stopped" && !self.is_deploying()
+    }
+
+    /// Stopped without a failed deployment, which stays visible until it is fixed.
+    pub fn is_off(&self) -> bool {
+        self.is_stopped()
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|d| d.phase() != Phase::Failed)
+    }
+
+    pub fn color(&self) -> crate::charts::Rgba {
+        match &self.latest {
+            Some(d) if !self.is_off() => d.phase().color(),
+            _ => crate::charts::NEUTRAL,
+        }
+    }
+
     pub fn with_details(mut self, d: EnvDetails) -> Self {
         self.details = Some(d);
         self
@@ -233,6 +263,7 @@ impl Snapshot {
         }
         let phases: Vec<Phase> = self
             .environments()
+            .filter(|(_, e)| !e.is_off())
             .filter_map(|(_, e)| e.latest.as_ref().map(Deployment::phase))
             .collect();
         if phases.contains(&Phase::Failed) || (failed_jobs && self.with_failed_jobs() > 0) {
@@ -271,11 +302,7 @@ impl Snapshot {
     }
 
     pub fn any_building(&self) -> bool {
-        self.environments().any(|(_, e)| {
-            e.latest
-                .as_ref()
-                .is_some_and(|d| d.phase() == Phase::Building)
-        })
+        self.environments().any(|(_, e)| e.is_deploying())
     }
 
     /// env id -> (deployment id, phase) for diffing between polls.
@@ -639,6 +666,18 @@ mod tests {
             .light(false),
             Light::Red
         );
+    }
+
+    #[test]
+    fn stopped_environments_are_neutral_until_they_deploy_or_fail() {
+        let stopped = |status| {
+            let mut s = snap(&[("prod", Some(dep("1", status)))]);
+            s.apps[0].environments[0].status = "stopped".into();
+            (s.light(false), s.apps[0].environments[0].is_stopped())
+        };
+        assert_eq!(stopped("deployment.succeeded"), (Light::Grey, true));
+        assert_eq!(stopped("deployment.failed"), (Light::Red, true));
+        assert_eq!(stopped("build.running"), (Light::Yellow, false));
     }
 
     #[test]

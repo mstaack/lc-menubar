@@ -32,6 +32,17 @@ struct Page<T> {
     data: Vec<Resource<T>>,
     #[serde(default)]
     links: Option<Links>,
+    #[serde(default)]
+    included: Vec<serde_json::Value>,
+}
+
+/// Status of the environment included in a deployments page (none without deployments).
+fn included_status(included: &[serde_json::Value], env_id: &str) -> Option<String> {
+    included
+        .iter()
+        .find(|r| r["type"] == "environments" && r["id"] == env_id)?["attributes"]["status"]
+        .as_str()
+        .map(str::to_string)
 }
 
 #[derive(Deserialize)]
@@ -603,14 +614,18 @@ impl Client {
         Ok(out)
     }
 
-    /// The newest deployment, and the branches of the recent ones (newest first).
+    /// The newest deployment, the branches of the recent ones (newest first), and the
+    /// environment's current status.
     pub async fn latest_deployment(
         &self,
         env_id: &str,
-    ) -> Result<(Option<Deployment>, Vec<String>)> {
+    ) -> Result<(Option<Deployment>, Vec<String>, Option<String>)> {
         let page: Page<DeployAttrs> = self
-            .get(&format!("{BASE}/environments/{env_id}/deployments"))
+            .get(&format!(
+                "{BASE}/environments/{env_id}/deployments?include=environment"
+            ))
             .await?;
+        let status = included_status(&page.included, env_id);
         let deps: Vec<Deployment> = page.data.into_iter().map(to_deployment).collect();
         let mut by_time: Vec<&Deployment> = deps.iter().collect();
         by_time.sort_by_key(|d| std::cmp::Reverse(d.started_at.or(d.finished_at)));
@@ -620,7 +635,7 @@ impl Client {
                 branches.push(d.branch.clone());
             }
         }
-        Ok((newest(deps), branches))
+        Ok((newest(deps), branches, status))
     }
 
     /// Point the environment at another branch (applies to the next deployment).
@@ -755,11 +770,15 @@ impl Client {
             .await
     }
 
-    pub async fn start_environment(&self, env_id: &str) -> Result<()> {
+    /// Start a stopped environment, which also deploys it. Returns a human-readable outcome.
+    pub async fn start_environment(&self, env_id: &str) -> Result<String> {
         let url = format!("{BASE}/environments/{env_id}/start");
-        self.post_value(&url, serde_json::json!({}))
-            .await
-            .map(|_| ())
+        let started = self.post_value(&url, serde_json::json!({})).await?;
+        Ok(if started["data"]["type"] == "queuedDeployments" {
+            "Environment starting. Deployment queued until resources are ready".into()
+        } else {
+            "Environment starting".into()
+        })
     }
 
     /// Instances of an environment and the failed jobs of its managed queues.
@@ -1039,6 +1058,17 @@ mod tests {
         assert_eq!(u.period, None);
         assert_eq!(fmt_money(u.spend_cents, &u.currency), "€12.34");
         assert_eq!(fmt_money(5, "CHF"), "0.05 CHF");
+    }
+
+    #[test]
+    fn reads_environment_status_from_deployments_page() {
+        let page: Page<DeployAttrs> = serde_json::from_value(serde_json::json!({
+            "data":[{"id":"d","type":"deployments","attributes":{"status":"deployment.succeeded"}}],
+            "included":[{"id":"env-1","type":"environments","attributes":{"status":"stopped"}}]}))
+        .unwrap();
+        let status = |id| included_status(&page.included, id);
+        assert_eq!(status("env-1").as_deref(), Some("stopped"));
+        assert_eq!(status("env-2"), None);
     }
 
     #[test]

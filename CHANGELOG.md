@@ -7,6 +7,16 @@ What's new page in Settings, are taken from this file.
 
 ## [Unreleased]
 
+### Changed
+
+- "Stop environment" is greyed out while a deployment runs, because Laravel Cloud only stops an environment once the deployment has finished.
+
+### Fixed
+
+- Stopped environments are now shown as stopped, with a grey dot, instead of looking deployed.
+- Starting or stopping an environment, here or in Laravel Cloud, now shows up on the next check instead of after up to five minutes.
+- Starting an environment now says when its deployment is queued until resources are ready.
+
 ## [0.1.22] - 2026-12-14
 
 ### Fixed
