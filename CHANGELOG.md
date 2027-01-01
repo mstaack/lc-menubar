@@ -7,6 +7,14 @@ What's new page in Settings, are taken from this file.
 
 ## [Unreleased]
 
+### Changed
+
+- macOS asks once whether LC Menubar may send notifications; allow it to keep getting them.
+
+### Fixed
+
+- Clicking a notification no longer opens Script Editor, because notifications now come from LC Menubar itself.
+
 ## [0.1.23] - 2026-12-25
 
 ### Changed

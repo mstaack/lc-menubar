@@ -291,6 +291,7 @@ fn main() {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 install_edit_menu();
+                system::setup_notifications();
                 #[cfg(target_os = "macos")]
                 {
                     let proxy = app.proxy.clone();
@@ -962,7 +963,7 @@ impl App {
                 Ok(msg) => (label.clone(), msg),
                 Err(e) => (format!("{title} failed: {label}"), format!("{e:#}")),
             };
-            tokio::task::spawn_blocking(move || system::notify(&t, &b));
+            system::notify(&t, &b);
             let _ = poller.send(Command::Refresh { topology: true });
         });
     }

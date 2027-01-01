@@ -1,7 +1,16 @@
-//! macOS integration: Keychain token storage, notifications, dialogs, opening URLs.
-//! Strings reach AppleScript only via `argv`, never by interpolation.
+//! macOS integration: Keychain token storage, notifications, opening URLs.
 
-use anyhow::{Result, bail};
+use anyhow::Result;
+use block2::{DynBlock, RcBlock};
+use objc2::rc::Retained;
+use objc2::runtime::{Bool, NSObjectProtocol, ProtocolObject};
+use objc2::{AnyThread, define_class, msg_send};
+use objc2_foundation::{NSBundle, NSError, NSObject, NSString, NSUUID};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationSound,
+    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+};
 use std::process::Command;
 
 const SERVICE: &str = "LC Menubar";
@@ -75,34 +84,74 @@ pub fn migrate_legacy_token(account_id: &str) -> Option<String> {
     Some(token)
 }
 
-fn osascript(script: &str, args: &[&str]) -> Result<Option<String>> {
-    let out = Command::new("osascript")
-        .arg("-e")
-        .arg(script)
-        .args(args)
-        .output()?;
-    if out.status.success() {
-        Ok(Some(
-            String::from_utf8_lossy(&out.stdout).trim_end().to_string(),
-        ))
-    } else {
-        let err = String::from_utf8_lossy(&out.stderr);
-        // -128 = user pressed Cancel
-        if err.contains("-128") {
-            Ok(None)
-        } else {
-            bail!("osascript: {}", err.trim())
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements; no Drop impl.
+    #[unsafe(super(NSObject))]
+    #[name = "LcmNotificationDelegate"]
+    struct NotificationDelegate;
+
+    unsafe impl NSObjectProtocol for NotificationDelegate {}
+
+    unsafe impl UNUserNotificationCenterDelegate for NotificationDelegate {
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(
+            &self,
+            _center: &UNUserNotificationCenter,
+            _notification: &UNNotification,
+            handler: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            handler.call((UNNotificationPresentationOptions::Banner
+                | UNNotificationPresentationOptions::List
+                | UNNotificationPresentationOptions::Sound,));
         }
     }
+);
+
+fn notification_center() -> Option<Retained<UNUserNotificationCenter>> {
+    NSBundle::mainBundle().bundleIdentifier()?;
+    Some(UNUserNotificationCenter::currentNotificationCenter())
+}
+
+pub fn setup_notifications() {
+    let Some(center) = notification_center() else {
+        return;
+    };
+    let delegate: Retained<NotificationDelegate> =
+        unsafe { msg_send![NotificationDelegate::alloc(), init] };
+    center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    std::mem::forget(delegate);
+    center.requestAuthorizationWithOptions_completionHandler(
+        UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+        &RcBlock::new(|_granted: Bool, error: *mut NSError| {
+            if let Some(e) = unsafe { error.as_ref() } {
+                eprintln!("notification permission: {}", e.localizedDescription());
+            }
+        }),
+    );
 }
 
 pub fn notify(title: &str, body: &str) {
-    let script = r#"on run argv
-display notification (item 2 of argv) with title (item 1 of argv) sound name "default"
-end run"#;
-    if let Err(e) = osascript(script, &[title, body]) {
-        eprintln!("notification failed: {e}");
-    }
+    let Some(center) = notification_center() else {
+        eprintln!("notification: {title}: {body}");
+        return;
+    };
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(title));
+    content.setBody(&NSString::from_str(body));
+    content.setSound(Some(&UNNotificationSound::defaultSound()));
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+        &NSUUID::new().UUIDString(),
+        &content,
+        None,
+    );
+    center.addNotificationRequest_withCompletionHandler(
+        &request,
+        Some(&RcBlock::new(|error: *mut NSError| {
+            if let Some(e) = unsafe { error.as_ref() } {
+                eprintln!("notification failed: {}", e.localizedDescription());
+            }
+        })),
+    );
 }
 
 pub fn open_url(url: &str) {

@@ -282,12 +282,12 @@ impl Poller {
                 Phase::Unknown => false,
             };
             if wanted {
-                tokio::task::spawn_blocking(move || system::notify(&n.title, &n.body));
+                system::notify(&n.title, &n.body);
             }
         }
         if settings.notify_failed_jobs {
             for n in model::job_notices(&self.prev_jobs, &visible) {
-                tokio::task::spawn_blocking(move || system::notify(&n.title, &n.body));
+                system::notify(&n.title, &n.body);
             }
         }
         self.prev_index = Some(snap.index());

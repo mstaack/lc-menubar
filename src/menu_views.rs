@@ -853,7 +853,7 @@ mod imp {
         }
     }
 
-    /// Native confirmation dialog (instant, unlike spawning osascript). The
+    /// Native confirmation dialog. The
     /// destructive button comes first and is the default; Cancel maps to Escape.
     pub fn confirm(title: &str, message: &str, ok: &str) -> bool {
         ask(title, message, ok, "Cancel")
