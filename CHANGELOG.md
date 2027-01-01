@@ -7,6 +7,8 @@ What's new page in Settings, are taken from this file.
 
 ## [Unreleased]
 
+## [0.1.24] - 2027-01-01
+
 ### Changed
 
 - macOS asks once whether LC Menubar may send notifications; allow it to keep getting them.
@@ -219,7 +221,8 @@ First public release.
 - About LC Menubar in the menu, with the version and credits.
 - Install with Homebrew: `brew install --cask mstaack/tap/lc-menubar`.
 
-[Unreleased]: https://github.com/mstaack/lc-menubar/compare/v0.1.23...HEAD
+[Unreleased]: https://github.com/mstaack/lc-menubar/compare/v0.1.24...HEAD
+[0.1.24]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.24
 [0.1.23]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.23
 [0.1.22]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.22
 [0.1.21]: https://github.com/mstaack/lc-menubar/releases/tag/v0.1.21
